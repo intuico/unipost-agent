@@ -31,11 +31,11 @@ If the client cannot complete OAuth, a workspace owner or admin creates a key un
 
 ## Rules
 
-1. **Show the post before you schedule it.** `schedule_post` creates a group as `scheduled` by default. When the workspace owner's approval setting is on, and for any post that includes TikTok, it creates `pending_approval` with an approval link. Show the user the full text, the destination accounts, the media, and the time before you schedule. When a post is pending, call `approve_post` only after they say yes to that exact post (or give them the approval link if you cannot see their answer).
+1. **Show the post before you schedule it.** `schedule_post` creates a group as `scheduled` by default. When the workspace owner's approval setting is on, and for any post that includes TikTok, it creates `pending_approval` with an approval link. Show the full text, platform and account for each destination, YouTube visibility, media and time before scheduling. When a post is pending, call `approve_post` only after they say yes to that exact post (or give them the approval link if you cannot see their answer).
 2. **Use real account IDs.** Call `list_accounts` first and use the `id` values it returns. Skip accounts where `needs_reconnect` is true. Confirm the accounts belong to the workspace the user meant.
 3. **Check X before posting there.** Call `get_x_allowance` first. A plain X post costs 1 credit and an X post containing a link costs 13. The free plan has 10 credits a month and paid plans 50 for each of the first 10 connected X accounts and 20 for each after; each X account can post 10 times an hour and 25 times a day. Do not add a link to an X post unless the user asked for one.
-4. **Do not retry blindly.** `schedule_post` is not idempotent, so check `list_posts` before resending an uncertain request. Approval is not proof of publication: confirm with `list_posts` and read each destination's status and error.
-5. **Media must be public HTTPS links.** Images: JPEG, PNG, GIF, or WebP up to 8 MB. Videos: MP4, MOV, or WebM up to 1 GB. Local files, authenticated links, and private network URLs do not work. LinkedIn profiles take up to 9 images or one video; X up to 4 images or one video; TikTok and YouTube take exactly one video. Never mix a video with images in one post, and when posting to several accounts use media every selected platform accepts.
+4. **Do not retry blindly.** `schedule_post` is not idempotent, so check `list_posts` before resending an uncertain request. Approval is not proof of publication: confirm with `list_posts` and read each destination's status and error. If `delivery_uncertain` is true, check the social network before taking any further action.
+5. **Upload the user's files; never ask them to host one.** Call `create_upload` when the user has the file, or pass a public HTTPS link. Images: JPEG, PNG, GIF, or WebP up to 8 MB. Videos: MP4, MOV, or WebM up to 1 GB. Links that need a sign-in and private network URLs do not work. LinkedIn profiles take up to 9 images or one video; X up to 4 images or one video; TikTok takes exactly one video, or up to 35 JPEG or WebP images as a photo carousel; YouTube takes exactly one video. Never mix a video with images in one post, and when posting to several accounts use media every selected platform accepts.
 6. **Mind the budget.** The free plan includes 500 tool calls a month and paid plans 1,000 per account of capacity; requests are limited to 60 a minute per workspace. Reuse results instead of polling.
 7. **Billing stays with the human.** There is no MCP billing tool and no payment endpoint. Buying accounts happens in the owner's signed-in browser; read https://unipost.ai/agent-checkout.md before helping with a purchase.
 
@@ -54,6 +54,14 @@ No arguments. Returns each publishable account's `id`, `platform`, `username`, `
 
 Returns posts soonest first with post ID, group ID, content, status, scheduled and published times, destination, post URL, metrics when the platform reports them, an error message when one failed, and `approval_url` for pending posts. `sent_to_inbox` is a TikTok inbox draft the creator finishes in the TikTok app. There is no pagination cursor.
 
+### `create_upload`
+
+| Parameter | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `filenames` | array of strings | no | 1–10 file names with extensions, in posting order; leave out when the user will add the files |
+
+Returns `media_url`, `upload_page`, `expires_at` (24 hours) and, when you pass `filenames`, an `uploads` list. If you can read the files and run commands, pass `filenames` and send each one: `curl --fail -T <file> -H 'Content-Type: <content_type>' '<upload_url>'`. Otherwise give the user `upload_page` and wait until they say it's done. Then pass `media_url` to `schedule_post`; it stands for every file in the upload, in order.
+
 ### `schedule_post`
 
 | Parameter | Type | Required | Rules |
@@ -61,7 +69,8 @@ Returns posts soonest first with post ID, group ID, content, status, scheduled a
 | `account_ids` | array of UUID strings | yes | 1–10 distinct IDs from `list_accounts` |
 | `content` | string | yes | 1–3,000 characters; a destination platform may allow less |
 | `scheduled_for` | ISO 8601 date-time | yes | Include the timezone, e.g. `2026-10-06T09:00:00-05:00`; now or later, within one year |
-| `media_urls` | array of URL strings | no | Up to 10 public HTTPS image or video links |
+| `media_urls` | array of URL strings | no | Up to 10 images or videos: a `media_url` from `create_upload`, or public HTTPS links |
+| `youtube_privacy_status` | string | no | Applies to all selected YouTube channels. Default to `private`. Only use `unlisted` or `public` when the user explicitly chooses that audience. |
 | `tiktok_inbox_draft` | boolean, optional | no | Send TikTok videos to the creator's TikTok inbox as a draft (library sound in the TikTok app) instead of publishing directly |
 
 Creates one group across all destinations as `scheduled` by default (or `pending_approval` with an approval link when the account owner has approval turned on, or the post includes TikTok). Example arguments:
